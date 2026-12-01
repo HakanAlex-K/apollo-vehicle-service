@@ -1,0 +1,50 @@
+services:
+  # Application database. Not published to the host: only the api container uses it.
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: vehicles
+      POSTGRES_PASSWORD: vehicles
+      POSTGRES_DB: vehicles
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vehicles -d vehicles"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgresql+psycopg://vehicles:vehicles@db:5432/vehicles
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Disposable database for `make test-postgres`. It is a separate server with
+  # its own role, so the tests (which drop tables) cannot touch the app's data.
+  # tmpfs keeps its data in memory only, and the "test" profile means a plain
+  # `docker compose up` never starts it.
+  test-db:
+    image: postgres:16-alpine
+    profiles: ["test"]
+    environment:
+      POSTGRES_USER: vehicles_test
+      POSTGRES_PASSWORD: vehicles_test
+      POSTGRES_DB: vehicles_test
+    ports:
+      # 5434, not 5432, so it doesn't clash with a locally installed PostgreSQL.
+      - "5434:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vehicles_test -d vehicles_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  pgdata:
